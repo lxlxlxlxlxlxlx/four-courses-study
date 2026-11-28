@@ -144,7 +144,8 @@ function reportScreen() {
   const r=state.report;
   if (!r) return home();
   const isExam=r.mode==='exam', passed=r.good/r.total>=.8;
-  return '<div class="viewer">'+rail()+'<section class="sheet result"><img src="assets/celebrate.webp" alt="小羊肖恩为你庆祝"><div class="eyebrow">'+(isExam?'自测完成':'本轮完成')+'</div><h1>'+(isExam?(passed?'这轮通关了':'再练一轮，会更熟练'):'又记住了一些知识')+'</h1><div class="score">'+r.good+' <small>/ '+r.total+'</small></div><p class="muted">'+(isExam?'道题答对':'道题首次作答正确')+'</p><p class="star">★ 本轮新点亮 '+r.stars+' 颗攻克星</p><div class="actions">'+button('返回课程','home')+button('复习错题','weak','secondary')+'</div></section>'+(isExam?'<section class="sheet" style="margin-top:24px"><h2>逐题回顾</h2>'+r.answers.map(examReview).join('')+'</section>':'')+'</div>';
+  const nextRound=r.mode==='course'&&r.course?button(courseQuestions(r.course).some(q=>!record(q.id).status)?'学习下一轮':'继续复习','next-round'):'';
+  return '<div class="viewer">'+rail()+'<section class="sheet result"><img src="assets/celebrate.webp" alt="小羊肖恩为你庆祝"><div class="eyebrow">'+(isExam?'自测完成':'本轮完成')+'</div><h1>'+(isExam?(passed?'这轮通关了':'再练一轮，会更熟练'):'又记住了一些知识')+'</h1><div class="score">'+r.good+' <small>/ '+r.total+'</small></div><p class="muted">'+(isExam?'道题答对':'道题首次作答正确')+'</p><p class="star">★ 本轮新点亮 '+r.stars+' 颗攻克星</p><div class="actions">'+nextRound+button('返回课程','home',nextRound?'secondary':'')+button('复习错题','weak','secondary')+'</div></section>'+(isExam?'<section class="sheet" style="margin-top:24px"><h2>逐题回顾</h2>'+r.answers.map(examReview).join('')+'</section>':'')+'</div>';
 }
 function render() {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.action===view));
@@ -166,9 +167,13 @@ function confirmAction(title,copy,callback) {
   document.querySelector('#dialog-copy').textContent=copy;
   dialog.showModal();
 }
-function start(mode, course=null, id=null) {
+function start(mode, course=null, id=null, preferNew=false) {
   const launch=()=>{
     let qs=mode==='single'?[BY_ID[id]]:mode==='weak'?QUESTIONS.filter(weak):mode==='due'?QUESTIONS.filter(q=>due(q)):courseQuestions(course);
+    if(mode==='course'&&preferNew){
+      const fresh=qs.filter(q=>!record(q.id).status);
+      if(fresh.length)qs=fresh;
+    }
     qs=mode==='exam'?shuffled(qs).slice(0,20):qs.slice().sort(priority).slice(0,10);
     if(!qs.length){show(mode==='weak'?'weak':'due');return;}
     const ids=qs.map(q=>q.id);
@@ -231,6 +236,7 @@ function next() {
     save();show('session');
   }else{
     state.report={mode:s.mode,total:s.ids.length,good:Object.values(s.initial).filter(Boolean).length,stars:s.stars,answers:[]};
+    if(s.mode==='course')state.report.course=s.course;
     state.session=null;save();show('report');
   }
 }
@@ -312,6 +318,10 @@ function validate(raw) {
     check(object(r)&&['course','exam','weak','due','single'].includes(r.mode)&&int(r.total,1,20)&&int(r.good,0,r.total)&&int(r.stars,0,r.total)&&Array.isArray(r.answers));
     check(r.answers.length===(r.mode==='exam'?r.total:0)&&r.answers.every(a=>object(a)&&id(a.id)&&int(a.pick,0,3)));
     out.report={mode:r.mode,total:r.total,good:r.good,stars:r.stars,answers:r.answers.map(a=>({id:a.id,pick:a.pick,order:readOrder(a.order)}))};
+    if(r.course!==undefined){
+      check(r.mode==='course'&&course(r.course));
+      out.report.course=r.course;
+    }
   }
   return out;
 }
@@ -325,6 +335,11 @@ function handle(action, data) {
   if(['home','due','weak','map'].includes(action)){show(action);return;}
   if(action==='resume'){show('session');return;}
   if(action==='begin'){start('course',data.course);return;}
+  if(action==='next-round'){
+    const r=state.report;
+    if(r?.mode==='course'&&r.course)start('course',r.course,null,true);
+    return;
+  }
   if(action==='exam'){start('exam',data.course);return;}
   if(action==='list-start'){start(data.mode);return;}
   if(action==='single'){start('single',null,data.id);return;}
