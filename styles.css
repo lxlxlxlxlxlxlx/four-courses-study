@@ -615,3 +615,18 @@
                                                                                                                                                                                                                                                                                                                               transform:none}
                                                                                                                                                                                                                                                                                                                             }
                                                                                                                                                                                                                                                                                                                           }
+
+.exam-result img{width:80px;height:80px;object-fit:contain}
+.exam-result .score{font-size:52px}
+.exam-result h1{font-size:clamp(25px,3vw,34px)}
+.exam-overview{font-weight:650;margin-bottom:12px}
+.mistake-links{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-bottom:20px}
+.mistake-links button{padding:6px 12px;color:var(--red);border-color:#e5bdba}
+.exam-breakdown{margin-top:24px}
+.review-item,.exam-breakdown{scroll-margin-top:20px}
+.review-item.review-wrong{border-left:3px solid var(--red);padding-left:18px}
+.review-source{display:block;margin-top:6px;font-size:13px;font-weight:400;color:var(--muted)}
+.review-question{display:block;margin:8px 0 16px;line-height:1.65}
+.review-choice,.review-answer{font-weight:650}
+.review-answer{color:var(--green)}
+.correct-reviews>summary{cursor:pointer;color:var(--blue);font-weight:650}

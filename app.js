@@ -67,7 +67,7 @@ function home() {
   const s=state.session;
   const title=s ? (s.mode === 'exam' ? '继续这次自测' : s.phase === 'study' ? '接着看题卡' : '接着上次练习') : '每次十题，稳稳记住。';
   const desc=s ? (s.course ? s.course+' · ' : '')+(s.phase === 'study' ? '第 '+(s.index+1)+' / '+s.studyIds.length+' 张题卡' : '第 '+(s.index+1)+' / '+s.queue.length+' 题') : '四门课程，250 道选择题。先学一轮，再把答案独立选出来。';
-  return '<section class="hero"><div><div class="eyebrow">期末复习 · 选择题</div><h1>'+title+'</h1><p>'+desc+'</p><div class="actions">'+button(s?'继续学习':'从 EDS6011 开始',s?'resume':'begin','','data-course="EDS6011"')+button('复习到期题','due')+'</div></div><img class="sheep" src="assets/shaun.webp" alt="小羊肖恩为你加油"></section>'+metrics(QUESTIONS)+'<div class="section-heading"><h2>按课程学习</h2><span>每轮 10 题 · 逐项解析</span></div><div class="course-grid">'+COURSES.map(c => {
+  return '<section class="hero"><div><div class="eyebrow">期末复习 · 选择题</div><h1>'+title+'</h1><p>'+desc+'</p><div class="actions">'+button(s?'继续学习':'从 EDS6011 开始',s?'resume':'begin','','data-course="EDS6011"')+button('复习到期题','due')+(state.report?.mode==='exam'?button('查看自测结果','exam-report','secondary'):'')+'</div></div><img class="sheep" src="assets/shaun.webp" alt="小羊肖恩为你加油"></section>'+metrics(QUESTIONS)+'<div class="section-heading"><h2>按课程学习</h2><span>每轮 10 题 · 逐项解析</span></div><div class="course-grid">'+COURSES.map(c => {
     const qs=courseQuestions(c.id), good=qs.filter(q => record(q.id).status==='good').length, fresh=qs.filter(q => !record(q.id).status).length;
     const history=state.exams[c.id];
     return '<section class="course-card"><span class="code">'+c.id+'</span><h3>'+c.title+'</h3><div class="course-meta"><span>掌握 '+good+' / '+qs.length+'</span><span>待巩固 '+qs.filter(weak).length+' · 未练 '+fresh+'</span></div><div class="track"><i style="width:'+100*good/qs.length+'%"></i></div><div class="actions">'+button(fresh?'先学再练':'开始练习','begin','','data-course="'+c.id+'"')+button('20 题自测','exam','secondary','data-course="'+c.id+'"')+button('题目地图','course-map','text','data-course="'+c.id+'"')+'</div>'+(history?'<p class="source">上次自测 '+history.score+' / '+history.total+' · 最高 '+history.best+' / '+history.total+'</p>':'')+'</section>';
@@ -131,21 +131,34 @@ function detailScreen() {
   const q=BY_ID[detailId];
   return '<div class="viewer">'+rail()+button('返回题目地图','map','text')+'<section class="sheet" style="margin-top:18px"><div class="eyebrow">'+q.course+' · 原题 '+q.number+'</div><h1>'+esc(q.q)+'</h1>'+options(q,null,false,'none')+(detailOpen?'<div class="feedback"><h2>推荐答案 '+letters[q.answer]+'</h2><p>'+esc(q.reason)+'</p></div>'+answerContent(q):'<div class="actions">'+button('查看答案与解析','detail-answer','secondary')+'</div>')+'<div class="actions">'+button('练这道题','single','','data-id="'+q.id+'"')+'</div></section></div>';
 }
-function examReview(a) {
+function examReview(a, index=0, expanded=false) {
   const q=BY_ID[a.id];
+  const wrong=a.pick!==q.answer;
   const pickedLetter=letters[a.order.indexOf(a.pick)];
   const answerLetter=letters[a.order.indexOf(q.answer)];
-  return '<details class="review-item"><summary><span class="'+(a.pick===q.answer?'':'flag')+'">'+(a.pick===q.answer?'✓':'需巩固')+'</span>　'+esc(q.q)+'</summary>'+
-    '<p>你的选择　'+pickedLetter+' · '+esc(shuffledOptionText(q.options[a.pick]))+'</p>'+
-    '<p>本卷答案　'+answerLetter+' · '+esc(shuffledOptionText(q.options[q.answer]))+'</p>'+
+  return '<details id="exam-question-'+(index+1)+'" class="review-item'+(wrong?' review-wrong':'')+'" data-question-id="'+esc(q.id)+'" '+(expanded?'open':'')+'><summary><span class="'+(wrong?'flag':'')+'">'+(wrong?'答错':'答对')+'</span> · 第 '+(index+1)+' 题<span class="review-source">'+q.course+' · 原题 '+esc(q.number)+'</span><span class="review-question">'+esc(q.q)+'</span></summary>'+
+    '<p class="review-choice'+(wrong?' flag':'')+'">你的选择　'+pickedLetter+' · '+esc(shuffledOptionText(q.options[a.pick]))+'</p>'+
+    '<p class="review-answer">本卷答案　'+answerLetter+' · '+esc(shuffledOptionText(q.options[q.answer]))+'</p>'+
     originalExplanation(q)+'</details>';
+}
+function examBreakdown(answers) {
+  const indexed=answers.map((answer,index)=>({answer,index}));
+  const wrong=indexed.filter(({answer:a})=>a.pick!==BY_ID[a.id].answer);
+  const correct=indexed.filter(({answer:a})=>a.pick===BY_ID[a.id].answer);
+  return '<section id="exam-mistakes" class="sheet exam-breakdown" tabindex="-1"><h2>本次错题 · '+wrong.length+' 题</h2>'+
+    (wrong.length?wrong.map(({answer,index})=>examReview(answer,index,true)).join(''):'<p class="review-answer">全部答对，本次没有错题。</p>')+'</section>'+
+    (correct.length?'<section class="sheet exam-breakdown"><details class="correct-reviews"><summary>查看答对的 '+correct.length+' 题</summary>'+correct.map(({answer,index})=>examReview(answer,index)).join('')+'</details></section>':'');
 }
 function reportScreen() {
   const r=state.report;
   if (!r) return home();
   const isExam=r.mode==='exam', passed=r.good/r.total>=.8;
   const nextRound=r.mode==='course'&&r.course?button(courseQuestions(r.course).some(q=>!record(q.id).status)?'学习下一轮':'继续复习','next-round'):'';
-  return '<div class="viewer">'+rail()+'<section class="sheet result"><img src="assets/celebrate.webp" alt="小羊肖恩为你庆祝"><div class="eyebrow">'+(isExam?'自测完成':'本轮完成')+'</div><h1>'+(isExam?(passed?'这轮通关了':'再练一轮，会更熟练'):'又记住了一些知识')+'</h1><div class="score">'+r.good+' <small>/ '+r.total+'</small></div><p class="muted">'+(isExam?'道题答对':'道题首次作答正确')+'</p><p class="star">★ 本轮新点亮 '+r.stars+' 颗攻克星</p><div class="actions">'+nextRound+button('返回课程','home',nextRound?'secondary':'')+button('复习错题','weak','secondary')+'</div></section>'+(isExam?'<section class="sheet" style="margin-top:24px"><h2>逐题回顾</h2>'+r.answers.map(examReview).join('')+'</section>':'')+'</div>';
+  const mistakes=isExam?r.answers.flatMap((a,index)=>a.pick!==BY_ID[a.id].answer?[index+1]:[]):[];
+  const reviewButton=mistakes.length?button('查看本次错题','exam-review'):'';
+  const overview=isExam?'<p class="exam-overview">'+(mistakes.length?'本次答错 '+mistakes.length+' 题':'全部答对，本次没有错题。')+'</p>'+
+    (mistakes.length?'<div class="mistake-links" aria-label="本次错题题号">'+mistakes.map(n=>button('第 '+n+' 题','exam-review','secondary','data-index="'+n+'"')).join('')+'</div>':''):'';
+  return '<div class="viewer">'+rail()+'<section class="sheet result'+(isExam?' exam-result':'')+'"><img src="assets/celebrate.webp" alt="小羊肖恩为你庆祝"><div class="eyebrow">'+(isExam?'自测完成':'本轮完成')+'</div><h1>'+(isExam?(passed?'这轮通关了':'再练一轮，会更熟练'):'又记住了一些知识')+'</h1><div class="score">'+r.good+' <small>/ '+r.total+'</small></div><p class="muted">'+(isExam?'道题答对':'道题首次作答正确')+'</p>'+overview+'<p class="star">★ 本轮新点亮 '+r.stars+' 颗攻克星</p><div class="actions">'+nextRound+reviewButton+button('返回课程','home',nextRound||reviewButton?'secondary':'')+button('复习错题','weak','secondary')+'</div></section>'+(isExam?examBreakdown(r.answers):'')+'</div>';
 }
 function render() {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.action===view));
@@ -333,6 +346,16 @@ function download() {
 }
 function handle(action, data) {
   if(['home','due','weak','map'].includes(action)){show(action);return;}
+  if(action==='exam-report'){if(state.report?.mode==='exam')show('report');return;}
+  if(action==='exam-review'){
+    const target=document.getElementById(data.index?'exam-question-'+data.index:'exam-mistakes');
+    if(target){
+      if(target.tagName==='DETAILS')target.open=true;
+      target.scrollIntoView({block:'start'});
+      (target.querySelector('summary')||target).focus({preventScroll:true});
+    }
+    return;
+  }
   if(action==='resume'){show('session');return;}
   if(action==='begin'){start('course',data.course);return;}
   if(action==='next-round'){
@@ -396,6 +419,12 @@ document.querySelector('#backup').onchange=async e=>{
     confirmAction('恢复学习进度？','导入 '+Object.keys(candidate.records).length+' 条答题记录，替换当前浏览器的四科学习进度。',()=>{state=candidate;save();show('home');announce('已恢复学习进度。');});
   }catch{announce('导入失败，请选择从四科复习手记导出的 JSON 进度文件。');}
 };
+app.addEventListener('toggle',e=>{
+  const item=e.target;
+  if(view==='report'&&item.matches('.review-item[open]')&&Object.hasOwn(BY_ID,item.dataset.questionId)){
+    state.exposure[item.dataset.questionId]=Date.now();save();
+  }
+},true);
 app.addEventListener('change',e=>{
   if(e.target.id==='map-filter'){mapFilter=e.target.value;render();}
 });
