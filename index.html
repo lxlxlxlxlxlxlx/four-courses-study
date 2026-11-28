@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#183e83">
+  <meta name="description" content="四门课程，250 道选择题。按课学习、错题复习、逐项解析与自测。">
+  <title>四科复习手记</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="questions.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header><div class="mast">
+    <button class="brand" data-action="home"><span class="book" aria-hidden="true">▤</span> 四科复习手记</button>
+    <nav aria-label="学习导航">
+      <button data-action="home">课程</button><button data-action="due">到期复习</button><button data-action="weak">错题本</button><button data-action="map">题目地图</button>
+    </nav>
+  </div></header>
+  <div id="storage-warning" role="status" hidden>浏览器暂时无法保存进度，请及时导出备份。</div>
+  <main id="app" tabindex="-1"></main>
+  <footer><span>EDS6011 · EDS6013 · PSY6092 · PSY6094</span><div><button data-action="export">导出进度</button><button data-action="import">导入进度</button><button data-action="reset">重置进度</button></div><p id="notice" role="status"></p></footer>
+  <input type="file" id="backup" accept=".json,application/json" hidden>
+  <dialog id="confirm" aria-labelledby="dialog-title"><h2 id="dialog-title"></h2><p id="dialog-copy"></p><div class="actions"><button id="cancel" class="secondary">取消</button><button id="accept">确认</button></div></dialog>
+  <!-- Shaun the Sheep artwork by Aardman Animations. Existing user-selected assets from psy6094-study. -->
+</body>
+</html>
