@@ -24,7 +24,7 @@ let detailOpen = false;
 let confirmation = null;
 
 function emptyState() {
-  return {version:2, records:{}, first:{}, exposure:{}, exams:{}, session:null, report:null};
+  return {version:3, records:{}, first:{}, exposure:{}, exams:{}, session:null, report:null};
 }
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -47,7 +47,7 @@ function show(nextView) {
   view=nextView;
   const s=state.session;
   if(view==='session'&&s&&(s.phase==='study'||s.response.revealed)){
-    const id=s.phase==='study'?s.ids[s.index]:s.queue[s.index].id;
+    const id=s.phase==='study'?s.studyIds[s.index]:s.queue[s.index].id;
     state.exposure[id]=Date.now();
     save();
   }
@@ -66,15 +66,19 @@ function metrics(qs) {
 function home() {
   const s=state.session;
   const title=s ? (s.mode === 'exam' ? '继续这次自测' : s.phase === 'study' ? '接着看题卡' : '接着上次练习') : '每次十题，稳稳记住。';
-  const desc=s ? (s.course ? s.course+' · ' : '')+(s.phase === 'study' ? '第 '+(s.index+1)+' / '+s.ids.length+' 张题卡' : '第 '+(s.index+1)+' / '+s.queue.length+' 题') : '四门课程，250 道选择题。先学一轮，再把答案独立选出来。';
+  const desc=s ? (s.course ? s.course+' · ' : '')+(s.phase === 'study' ? '第 '+(s.index+1)+' / '+s.studyIds.length+' 张题卡' : '第 '+(s.index+1)+' / '+s.queue.length+' 题') : '四门课程，250 道选择题。先学一轮，再把答案独立选出来。';
   return '<section class="hero"><div><div class="eyebrow">期末复习 · 选择题</div><h1>'+title+'</h1><p>'+desc+'</p><div class="actions">'+button(s?'继续学习':'从 EDS6011 开始',s?'resume':'begin','','data-course="EDS6011"')+button('复习到期题','due')+'</div></div><img class="sheep" src="assets/shaun.webp" alt="小羊肖恩为你加油"></section>'+metrics(QUESTIONS)+'<div class="section-heading"><h2>按课程学习</h2><span>每轮 10 题 · 逐项解析</span></div><div class="course-grid">'+COURSES.map(c => {
     const qs=courseQuestions(c.id), good=qs.filter(q => record(q.id).status==='good').length, fresh=qs.filter(q => !record(q.id).status).length;
     const history=state.exams[c.id];
-    return '<section class="course-card"><span class="code">'+c.id+'</span><h3>'+c.title+'</h3><div class="course-meta"><span>掌握 '+good+' / '+qs.length+'</span><span>待巩固 '+qs.filter(weak).length+' · 未练 '+fresh+'</span></div><div class="track"><i style="width:'+100*good/qs.length+'%"></i></div><div class="actions">'+button(state.first[c.id]?'开始练习':'先学再练','begin','','data-course="'+c.id+'"')+button('20 题自测','exam','secondary','data-course="'+c.id+'"')+button('题目地图','course-map','text','data-course="'+c.id+'"')+'</div>'+(history?'<p class="source">上次自测 '+history.score+' / '+history.total+' · 最高 '+history.best+' / '+history.total+'</p>':'')+'</section>';
+    return '<section class="course-card"><span class="code">'+c.id+'</span><h3>'+c.title+'</h3><div class="course-meta"><span>掌握 '+good+' / '+qs.length+'</span><span>待巩固 '+qs.filter(weak).length+' · 未练 '+fresh+'</span></div><div class="track"><i style="width:'+100*good/qs.length+'%"></i></div><div class="actions">'+button(fresh?'先学再练':'开始练习','begin','','data-course="'+c.id+'"')+button('20 题自测','exam','secondary','data-course="'+c.id+'"')+button('题目地图','course-map','text','data-course="'+c.id+'"')+'</div>'+(history?'<p class="source">上次自测 '+history.score+' / '+history.total+' · 最高 '+history.best+' / '+history.total+'</p>':'')+'</section>';
   }).join('')+'</div>';
 }
 function answerContent(q) {
   return '<div class="explanations">'+q.explanations.map((ex,i) => '<section class="explanation"><h3>'+letters[i]+'. '+esc(q.options[i])+'<small>'+esc(ex.label)+'</small></h3><p>'+esc(ex.text)+'</p></section>').join('')+'</div>'+source(q);
+}
+function originalExplanation(q) {
+  return '<section aria-label="PDF 原题解析"><h3 class="source">原题解析 · PDF 答案 '+letters[q.answer]+'</h3>'+
+    '<p>'+esc(q.reason)+'</p>'+answerContent(q)+'</section>';
 }
 function source(q) {
   return '<details class="source"><summary>复习 PDF 第 '+q.page+' 页 · '+q.course+' 原题 '+q.number+'</summary>'+(q.source?'<p>课件出处　'+esc(q.source)+'</p>':'')+'</details>';
@@ -82,13 +86,13 @@ function source(q) {
 function progress(n, index) {
   return '<div class="progress" aria-label="第 '+(index+1)+' / '+n+' 题">'+Array.from({length:n},(_,i) => '<i class="'+(i<=index?'on':'')+'"></i>').join('')+'</div>';
 }
-function examOptionText(text) {
+function shuffledOptionText(text) {
   return text==='以上都是'||text==='以上皆是'?'其余三项均正确':text;
 }
 function options(q, pick, revealed, action = 'pick', order = null) {
   const indices=order || ORIGINAL_ORDER;
   return '<div class="options" role="group" aria-label="选择一个答案">'+indices.map((i,position) => {
-    const text=order?examOptionText(q.options[i]):q.options[i];
+    const text=order?shuffledOptionText(q.options[i]):q.options[i];
     const cls='option'+(pick===i?' selected':'')+(revealed&&i===q.answer?' correct':'')+(revealed&&pick===i&&i!==q.answer?' wrong':'');
     const mark=revealed?(i===q.answer?'推荐答案':pick===i?'你的选择':''):'';
     return '<button class="'+cls+'" data-action="'+action+'" data-index="'+i+'" aria-pressed="'+(pick===i)+'" '+(revealed||action==='none'?'disabled':'')+'><b>'+letters[position]+'</b><span class="option-text">'+esc(text)+'</span>'+(mark?'<span class="mark">'+mark+'</span>':'')+'</button>';
@@ -97,9 +101,9 @@ function options(q, pick, revealed, action = 'pick', order = null) {
 function sessionScreen() {
   const s=state.session;
   if (!s) return home();
-  const q=BY_ID[s.phase==='study'?s.ids[s.index]:s.queue[s.index].id];
+  const q=BY_ID[s.phase==='study'?s.studyIds[s.index]:s.queue[s.index].id];
   if (s.phase==='study') {
-    return '<div class="viewer">'+rail('先学再练 · '+(s.index+1)+' / '+s.ids.length)+progress(s.ids.length,s.index)+'<section class="sheet"><div class="eyebrow">'+q.course+' · 原题 '+q.number+'</div><h1>'+esc(q.q)+'</h1>'+options(q,null,true)+'<div class="study-answer"><strong>'+letters[q.answer]+'</strong>　'+esc(q.options[q.answer])+'</div><p class="muted" style="margin-top:18px">'+esc(q.reason)+'</p><details><summary>展开四项解析</summary>'+answerContent(q)+'</details><div class="actions">'+(s.index?button('上一张','study-prev','secondary'):'')+button(s.index===s.ids.length-1?'合上题卡，开始闯关':'下一张','study-next')+'</div></section></div>';
+    return '<div class="viewer">'+rail('先学再练 · '+(s.index+1)+' / '+s.studyIds.length)+progress(s.studyIds.length,s.index)+'<section class="sheet"><div class="eyebrow">'+q.course+' · 原题 '+q.number+'</div><h1>'+esc(q.q)+'</h1>'+options(q,null,true)+'<div class="study-answer"><strong>'+letters[q.answer]+'</strong>　'+esc(q.options[q.answer])+'</div><p class="muted" style="margin-top:18px">'+esc(q.reason)+'</p><details><summary>展开四项解析</summary>'+answerContent(q)+'</details><div class="actions">'+(s.index?button('上一张','study-prev','secondary'):'')+button(s.index===s.studyIds.length-1?'合上题卡，开始闯关':'下一张','study-next')+'</div></section></div>';
   }
   const step=s.queue[s.index];
   if (s.mode==='exam') {
@@ -111,7 +115,7 @@ function sessionScreen() {
   const initialIndex=s.queue.slice(0,s.index+1).filter(x => !x.retry).length;
   const good=r.pick===q.answer;
   const message=r.star?'★ 新点亮一颗攻克星':record(q.id).status==='repaired'?'已补练 · 仍在错题本':good?'已记录 · 答对了':'已加入错题本';
-  return '<div class="viewer">'+rail((step.retry?'错题补练':'第 '+initialIndex+' / '+s.ids.length+' 题'))+progress(s.ids.length,initialIndex-1)+'<section class="sheet"><div class="eyebrow">'+q.course+' · 原题 '+q.number+'</div><h1>'+esc(q.q)+'</h1>'+options(q,r.pick,r.revealed)+(r.revealed?'<div class="feedback '+(good?'':'bad')+'"><h2>'+(good?'答对了':'记住这题的判选依据')+'</h2><p>'+esc(q.reason)+'</p></div>'+answerContent(q)+'<div class="actions">'+button(s.index===s.queue.length-1?'查看本轮小结':'下一题','next')+'<span class="status-line" role="status">'+message+'</span></div>':'<div class="actions">'+button('提交答案','submit','',r.pick===null?'disabled':'')+'</div>')+'</section></div>';
+  return '<div class="viewer">'+rail((step.retry?'错题补练':'第 '+initialIndex+' / '+s.ids.length+' 题'))+progress(s.ids.length,initialIndex-1)+'<section class="sheet"><div class="eyebrow">'+q.course+' · 原题 '+q.number+'</div><h1>'+esc(q.q)+'</h1>'+options(q,r.pick,r.revealed,'pick',step.order)+(r.revealed?'<div class="feedback '+(good?'':'bad')+'"><h2>'+(good?'答对了':'记住这题的判选依据')+'</h2><p>本题答案 <b>'+letters[step.order.indexOf(q.answer)]+'</b> · '+esc(shuffledOptionText(q.options[q.answer]))+'</p></div>'+originalExplanation(q)+'<div class="actions">'+button(s.index===s.queue.length-1?'查看本轮小结':'下一题','next')+'<span class="status-line" role="status">'+message+'</span></div>':'<div class="actions">'+button('提交答案','submit','',r.pick===null?'disabled':'')+'</div>')+'</section></div>';
 }
 function listScreen(mode) {
   const qs=QUESTIONS.filter(q => mode==='due'?due(q):weak(q));
@@ -132,10 +136,9 @@ function examReview(a) {
   const pickedLetter=letters[a.order.indexOf(a.pick)];
   const answerLetter=letters[a.order.indexOf(q.answer)];
   return '<details class="review-item"><summary><span class="'+(a.pick===q.answer?'':'flag')+'">'+(a.pick===q.answer?'✓':'需巩固')+'</span>　'+esc(q.q)+'</summary>'+
-    '<p>你的选择　'+pickedLetter+' · '+esc(examOptionText(q.options[a.pick]))+'</p>'+
-    '<p>本卷答案　'+answerLetter+' · '+esc(examOptionText(q.options[q.answer]))+'</p>'+
-    '<h3 class="source">原题解析 · PDF 答案 '+letters[q.answer]+'</h3>'+
-    '<p>'+esc(q.reason)+'</p>'+answerContent(q)+'</details>';
+    '<p>你的选择　'+pickedLetter+' · '+esc(shuffledOptionText(q.options[a.pick]))+'</p>'+
+    '<p>本卷答案　'+answerLetter+' · '+esc(shuffledOptionText(q.options[q.answer]))+'</p>'+
+    originalExplanation(q)+'</details>';
 }
 function reportScreen() {
   const r=state.report;
@@ -168,11 +171,16 @@ function start(mode, course=null, id=null) {
     let qs=mode==='single'?[BY_ID[id]]:mode==='weak'?QUESTIONS.filter(weak):mode==='due'?QUESTIONS.filter(q=>due(q)):courseQuestions(course);
     qs=mode==='exam'?shuffled(qs).slice(0,20):qs.slice().sort(priority).slice(0,10);
     if(!qs.length){show(mode==='weak'?'weak':'due');return;}
-    const learn=mode==='course'&&!state.first[course];
     const ids=qs.map(q=>q.id);
-    state.session={mode,course,phase:learn?'study':'quiz',ids,queue:ids.map(id=>({id,retry:false})),index:0,picks:{},initial:{},stars:0,response:{pick:null,revealed:false,star:false}};
-    if(mode==='exam')state.session.orders=Object.fromEntries(ids.map(id=>[id,shuffled(ORIGINAL_ORDER)]));
-    if(learn)state.exposure[ids[0]]=Date.now();
+    const studyIds=mode==='course'?ids.filter(id=>!record(id).status):[];
+    const learn=studyIds.length>0;
+    state.session={mode,course,phase:learn?'study':'quiz',ids,studyIds,queue:ids.map(id=>({id,retry:false})),index:0,picks:{},initial:{},stars:0,response:{pick:null,revealed:false,star:false}};
+    if(mode==='exam'){
+      state.session.orders=Object.fromEntries(ids.map(id=>[id,shuffled(ORIGINAL_ORDER)]));
+    }else{
+      for(const step of state.session.queue)step.order=shuffled(ORIGINAL_ORDER);
+    }
+    if(learn)state.exposure[studyIds[0]]=Date.now();
     save();show('session');
   };
   if(state.session)confirmAction('开始新的练习？','当前这一轮的作答进度会被替换，已记录的掌握情况和攻克星会保留。',launch);
@@ -211,7 +219,7 @@ function submit() {
   s.response.revealed=true;
   if(!step.retry){
     s.initial[q.id]=good;
-    if(!good)s.queue.splice(s.index+3,0,{id:q.id,retry:true});
+    if(!good)s.queue.splice(s.index+3,0,{id:q.id,retry:true,order:shuffled(ORIGINAL_ORDER)});
   }
   save();render();
 }
@@ -248,7 +256,7 @@ function validate(raw) {
   const time=n=>int(n,0,8640000000000000);
   const id=x=>typeof x==='string'&&Object.hasOwn(BY_ID,x);
   const course=x=>COURSES.some(c=>c.id===x);
-  check(object(raw)&&[1,2].includes(raw.version)&&object(raw.records)&&object(raw.first)&&object(raw.exposure)&&object(raw.exams));
+  check(object(raw)&&[1,2,3].includes(raw.version)&&object(raw.records)&&object(raw.first)&&object(raw.exposure)&&object(raw.exams));
   const readOrder=value=>{
     if(raw.version===1)return [...ORIGINAL_ORDER];
     check(Array.isArray(value)&&value.length===4&&new Set(value).size===4&&value.every(i=>int(i,0,3)));
@@ -278,17 +286,25 @@ function validate(raw) {
     const retryIds=s.queue.filter(x=>x.retry).map(x=>x.id);
     check(new Set(retryIds).size===retryIds.length);
     if(s.mode==='exam')check(retryIds.length===0);
-    if(s.phase==='study')check(s.mode==='course');
-    check(int(s.index,0,(s.phase==='study'?s.ids:s.queue).length-1)&&int(s.stars,0,s.ids.length)&&object(s.picks)&&object(s.initial));
+    const studyIds=raw.version<3?(s.phase==='study'?[...s.ids]:[]):s.studyIds;
+    check(Array.isArray(studyIds)&&studyIds.every(key=>s.ids.includes(key))&&new Set(studyIds).size===studyIds.length);
+    check(JSON.stringify(studyIds)===JSON.stringify(s.ids.filter(key=>studyIds.includes(key))));
+    if(s.mode!=='course')check(studyIds.length===0);
+    if(s.phase==='study')check(s.mode==='course'&&studyIds.length>0);
+    check(int(s.index,0,(s.phase==='study'?studyIds:s.queue).length-1)&&int(s.stars,0,s.ids.length)&&object(s.picks)&&object(s.initial));
     const picks={},initial={};
     for(const [key,v] of Object.entries(s.picks)){check(s.ids.includes(key)&&int(v,0,3));picks[key]=v;}
     for(const [key,v] of Object.entries(s.initial)){check(s.ids.includes(key)&&typeof v==='boolean');initial[key]=v;}
     const r=s.response;
     check(object(r)&&(r.pick===null||int(r.pick,0,3))&&typeof r.revealed==='boolean'&&typeof r.star==='boolean'&&(!r.revealed||r.pick!==null));
-    out.session={mode:s.mode,course:s.course,phase:s.phase,ids:[...s.ids],queue:s.queue.map(x=>({id:x.id,retry:x.retry})),index:s.index,stars:s.stars,picks,initial,response:{pick:r.pick,revealed:r.revealed,star:r.star}};
+    out.session={mode:s.mode,course:s.course,phase:s.phase,ids:[...s.ids],studyIds:[...studyIds],queue:s.queue.map(x=>({id:x.id,retry:x.retry})),index:s.index,stars:s.stars,picks,initial,response:{pick:r.pick,revealed:r.revealed,star:r.star}};
     if(s.mode==='exam'){
-      if(raw.version===2)check(object(s.orders)&&Object.keys(s.orders).length===s.ids.length&&Object.keys(s.orders).every(key=>s.ids.includes(key)));
+      if(raw.version>=2)check(object(s.orders)&&Object.keys(s.orders).length===s.ids.length&&Object.keys(s.orders).every(key=>s.ids.includes(key)));
       out.session.orders=Object.fromEntries(s.ids.map(key=>[key,readOrder(s.orders?.[key])]));
+    }else{
+      out.session.queue.forEach((step,i)=>{
+        step.order=raw.version<3?[...ORIGINAL_ORDER]:readOrder(s.queue[i].order);
+      });
     }
   }
   if(raw.report){
@@ -326,10 +342,10 @@ function handle(action, data) {
   if(s.phase==='study'){
     if(action==='study-prev')s.index=Math.max(0,s.index-1);
     if(action==='study-next'){
-      if(s.index===s.ids.length-1){s.phase='quiz';s.index=0;state.first[s.course]=true;}
+      if(s.index===s.studyIds.length-1){s.phase='quiz';s.index=0;state.first[s.course]=true;}
       else s.index++;
     }
-    if(s.phase==='study')state.exposure[s.ids[s.index]]=Date.now();
+    if(s.phase==='study')state.exposure[s.studyIds[s.index]]=Date.now();
     save();show('session');return;
   }
   if(action==='pick'){
