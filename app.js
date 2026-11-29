@@ -16,6 +16,7 @@ const letters = 'ABCD';
 const ORIGINAL_ORDER = [0,1,2,3];
 const GROUP_SIZE = 10;
 const EXAM_SIZE = 20;
+const FULL_EXAM = 'all';
 const PASS_RATE = .8;
 let state = emptyState();
 let view = 'home';
@@ -29,7 +30,7 @@ let detailOpen = false;
 let confirmation = null;
 
 function emptyState() {
-  return {version:5, records:{}, first:{}, exposure:{}, exams:{}, session:null, courseSessions:{}, examSessions:{}, examResults:{}, report:null};
+  return {version:6, records:{}, first:{}, exposure:{}, exams:{}, session:null, courseSessions:{}, examSessions:{}, examResults:{}, report:null};
 }
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -51,6 +52,10 @@ function examGroups(course) {
   const qs=courseQuestions(course);
   return Array.from({length:Math.ceil(qs.length/EXAM_SIZE)},(_,index)=>({number:index+1,questions:qs.slice(index*EXAM_SIZE,(index+1)*EXAM_SIZE)}));
 }
+function examSet(course, group) {
+  return group===FULL_EXAM?{number:FULL_EXAM,questions:courseQuestions(course)}:examGroups(course).find(g=>g.number===group);
+}
+function groupLabel(group) { return group===FULL_EXAM?'全科自测':group?'第 '+group+' 组':''; }
 function courseSessionKey(course, group) { return course+':'+(group??'legacy'); }
 function groupSessionStore(mode) { return mode==='course'?state.courseSessions:state.examSessions; }
 function savedGroupSession(mode,course,group) {
@@ -75,7 +80,7 @@ function resumeGroupSession(mode,course,group) {
 }
 function sessionRail(s,text) {
   if(!['course','exam'].includes(s.mode))return rail(text);
-  return '<div class="rail">'+button(s.mode==='exam'?'返回自测分组':'返回分组',s.mode==='exam'?'exam':'begin','text','data-course="'+s.course+'"')+'<span>'+(s.group?'第 '+s.group+' 组 · ':'')+esc(text)+'</span></div>';
+  return '<div class="rail">'+button(s.mode==='exam'?'返回自测分组':'返回分组',s.mode==='exam'?'exam':'begin','text','data-course="'+s.course+'"')+'<span>'+(s.group?groupLabel(s.group)+' · ':'')+esc(text)+'</span></div>';
 }
 function groupsScreen() {
   const groups=courseGroups(groupCourse),legacy=savedGroupSession('course',groupCourse,null);
@@ -90,10 +95,14 @@ function groupsScreen() {
 }
 
 
+function fullExamCard(course) {
+  const total=courseQuestions(course).length,pending=savedGroupSession('exam',course,FULL_EXAM),result=state.examResults[courseSessionKey(course,FULL_EXAM)];
+  return '<section class="sheet group-resume full-exam"><div><h2>全科自测 · '+total+' 题</h2><p class="muted">题目与选项随机排列 · 答对 '+Math.ceil(total*PASS_RATE)+' 题通关</p>'+(pending?'<p class="group-position">已答 '+Object.keys(pending.picks).length+' / '+total+' 题 · 看到第 '+(pending.index+1)+' 题</p>':'')+(result?'<p class="source">上次 '+result.score+' / '+total+' · 最高 '+result.best+' / '+total+'</p>':'')+'</div><div class="actions">'+button(pending?'继续全科自测':result?'再测全科':'开始全科自测','full-exam','','data-course="'+course+'"')+(result?button('查看全科结果','exam-group-report','secondary','data-course="'+course+'" data-group="'+FULL_EXAM+'"'):'')+'</div></section>';
+}
 function examGroupsScreen() {
   const groups=examGroups(examCourse),legacy=savedGroupSession('exam',examCourse,null);
   const previous=legacy?'<section class="sheet group-resume"><div><h2>上次未完成的自测</h2><p class="muted">已答 '+Object.keys(legacy.picks).length+' / '+legacy.ids.length+' 题</p></div>'+button('继续上次自测','resume-exam','','data-course="'+examCourse+'"')+'</section>':'';
-  return rail()+'<div class="section-heading"><div><div class="eyebrow">'+examCourse+' · 选择自测分组</div><h1>'+courseTitle(examCourse)+'</h1><p class="muted">'+courseQuestions(examCourse).length+' 道题 · '+groups.length+' 组 · 每组最多 '+EXAM_SIZE+' 题</p></div></div>'+previous+'<div class="course-grid group-grid">'+groups.map(g=>{
+  return rail()+'<div class="section-heading"><div><div class="eyebrow">'+examCourse+' · 选择自测分组</div><h1>'+courseTitle(examCourse)+'</h1><p class="muted">'+courseQuestions(examCourse).length+' 道题 · '+groups.length+' 组 · 每组最多 '+EXAM_SIZE+' 题</p></div></div>'+fullExamCard(examCourse)+previous+'<div class="course-grid group-grid">'+groups.map(g=>{
     const qs=g.questions,total=qs.length,pending=savedGroupSession('exam',examCourse,g.number);
     const result=state.examResults[courseSessionKey(examCourse,g.number)];
     const status=pending?'进行中':result?(result.best/total>=PASS_RATE?'已通关':'待巩固'):'未自测';
@@ -130,11 +139,11 @@ function metrics(qs) {
 function home() {
   const s=state.session;
   const title=s ? (s.mode === 'exam' ? '继续这次自测' : s.phase === 'study' ? '接着看题卡' : '接着上次练习') : '每次十题，稳稳记住。';
-  const desc=s ? (s.course ? s.course+' · '+(s.group?'第 '+s.group+' 组 · ':'') : '')+(s.phase === 'study' ? '第 '+(s.index+1)+' / '+s.studyIds.length+' 张题卡' : '第 '+(s.index+1)+' / '+s.queue.length+' 题') : '四门课程，250 道选择题。先学一轮，再把答案独立选出来。';
+  const desc=s ? (s.course ? s.course+' · '+(s.group?groupLabel(s.group)+' · ':'') : '')+(s.phase === 'study' ? '第 '+(s.index+1)+' / '+s.studyIds.length+' 张题卡' : '第 '+(s.index+1)+' / '+s.queue.length+' 题') : '四门课程，250 道选择题。先学一轮，再把答案独立选出来。';
   return '<section class="hero"><div><div class="eyebrow">期末复习 · 选择题</div><h1>'+title+'</h1><p>'+desc+'</p><div class="actions">'+button(s?'继续学习':'从 EDS6011 开始',s?'resume':'begin','','data-course="EDS6011"')+button('复习到期题','due')+(state.report?.mode==='exam'?button('查看自测结果','exam-report','secondary'):'')+'</div></div><img class="sheep" src="assets/shaun.webp" alt="小羊肖恩为你加油"></section>'+metrics(QUESTIONS)+'<div class="section-heading"><h2>按课程学习</h2><span>每组 10 题 · 自选进度</span></div><div class="course-grid">'+COURSES.map(c => {
     const qs=courseQuestions(c.id), good=qs.filter(q => record(q.id).status==='good').length, fresh=qs.filter(q => !record(q.id).status).length;
     const history=state.exams[c.id];
-    return '<section class="course-card"><span class="code">'+c.id+'</span><h3>'+c.title+'</h3><div class="course-meta"><span>掌握 '+good+' / '+qs.length+'</span><span>待巩固 '+qs.filter(weak).length+' · 未练 '+fresh+'</span></div><div class="track"><i style="width:'+100*good/qs.length+'%"></i></div><div class="actions">'+button('选择分组','begin','','data-course="'+c.id+'"')+button('20 题自测','exam','secondary','data-course="'+c.id+'"')+button('题目地图','course-map','text','data-course="'+c.id+'"')+'</div>'+(history?'<p class="source">上次自测 '+(history.group?'第 '+history.group+' 组 · ':'')+history.score+' / '+history.total+(history.group?'':' · 最高 '+history.best+' / '+history.total)+'</p>':'')+'</section>';
+    return '<section class="course-card"><span class="code">'+c.id+'</span><h3>'+c.title+'</h3><div class="course-meta"><span>掌握 '+good+' / '+qs.length+'</span><span>待巩固 '+qs.filter(weak).length+' · 未练 '+fresh+'</span></div><div class="track"><i style="width:'+100*good/qs.length+'%"></i></div><div class="actions">'+button('选择分组','begin','','data-course="'+c.id+'"')+button('20 题自测','exam','secondary','data-course="'+c.id+'"')+button(savedGroupSession('exam',c.id,FULL_EXAM)?'继续全科自测':'全科自测','full-exam','secondary','data-course="'+c.id+'"')+button('题目地图','course-map','text','data-course="'+c.id+'"')+'</div>'+(history?'<p class="source">上次自测 '+(history.group?groupLabel(history.group)+' · ':'')+history.score+' / '+history.total+(history.group?'':' · 最高 '+history.best+' / '+history.total)+'</p>':'')+'</section>';
   }).join('')+'</div>';
 }
 function answerContent(q) {
@@ -217,15 +226,15 @@ function reportScreen() {
   const r=state.report;
   if (!r) return home();
   const isExam=r.mode==='exam', passed=r.good/r.total>=PASS_RATE;
-  const hasNextGroup=r.group&&courseGroups(r.course).some(g=>g.number===r.group+1);
+  const hasNextGroup=Number.isInteger(r.group)&&courseGroups(r.course).some(g=>g.number===r.group+1);
   const nextRound=r.mode==='course'&&r.course?(hasNextGroup?button('学习下一组','next-round'):button('选择分组','begin','','data-course="'+r.course+'"')):'';
   const mistakes=isExam?r.answers.flatMap((a,index)=>a.pick!==BY_ID[a.id].answer?[index+1]:[]):[];
   const reviewButton=mistakes.length?button('查看本次错题','exam-review'):'';
-  const nextExam=isExam&&r.group&&examGroups(r.course).some(g=>g.number===r.group+1)?button('测验下一组','next-exam-group',reviewButton?'secondary':''):'';
+  const nextExam=isExam&&r.group===FULL_EXAM?button(savedGroupSession('exam',r.course,FULL_EXAM)?'继续全科自测':'再测全科','full-exam',reviewButton?'secondary':'','data-course="'+r.course+'"'):isExam&&Number.isInteger(r.group)&&examGroups(r.course).some(g=>g.number===r.group+1)?button('测验下一组','next-exam-group',reviewButton?'secondary':''):'';
   const returnButton=isExam&&r.course?button('返回自测分组','exam',reviewButton||nextExam?'secondary':'','data-course="'+r.course+'"'):button('返回课程','home',nextRound||reviewButton?'secondary':'');
   const overview=isExam?'<p class="exam-overview">'+(mistakes.length?'本次答错 '+mistakes.length+' 题':'全部答对，本次没有错题。')+'</p>'+
     (mistakes.length?'<div class="mistake-links" aria-label="本次错题题号">'+mistakes.map(n=>button('第 '+n+' 题','exam-review','secondary','data-index="'+n+'"')).join('')+'</div>':''):'';
-  return '<div class="viewer">'+rail()+'<section class="sheet result'+(isExam?' exam-result':'')+'"><img src="assets/celebrate.webp" alt="小羊肖恩为你庆祝"><div class="eyebrow">'+(isExam?(r.group?'第 '+r.group+' 组自测完成':'自测完成'):r.group?'第 '+r.group+' 组完成':'本轮完成')+'</div><h1>'+(isExam?(passed?'这轮通关了':'再练一轮，会更熟练'):'又记住了一些知识')+'</h1><div class="score">'+r.good+' <small>/ '+r.total+'</small></div><p class="muted">'+(isExam?'道题答对':'道题首次作答正确')+'</p>'+overview+'<p class="star">★ 本轮新点亮 '+r.stars+' 颗攻克星</p><div class="actions">'+nextRound+reviewButton+nextExam+returnButton+button('复习错题','weak','secondary')+'</div></section>'+(isExam?examBreakdown(r.answers):'')+'</div>';
+  return '<div class="viewer">'+rail()+'<section class="sheet result'+(isExam?' exam-result':'')+'"><img src="assets/celebrate.webp" alt="小羊肖恩为你庆祝"><div class="eyebrow">'+(isExam?(r.group===FULL_EXAM?'全科自测完成':r.group?'第 '+r.group+' 组自测完成':'自测完成'):r.group?'第 '+r.group+' 组完成':'本轮完成')+'</div><h1>'+(isExam?(passed?'这轮通关了':'再练一轮，会更熟练'):'又记住了一些知识')+'</h1><div class="score">'+r.good+' <small>/ '+r.total+'</small></div><p class="muted">'+(isExam?'道题答对':'道题首次作答正确')+'</p>'+overview+'<p class="star">★ 本轮新点亮 '+r.stars+' 颗攻克星</p><div class="actions">'+nextRound+reviewButton+nextExam+returnButton+button('复习错题','weak','secondary')+'</div></section>'+(isExam?examBreakdown(r.answers):'')+'</div>';
 }
 function render() {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.action===view));
@@ -249,14 +258,15 @@ function confirmAction(title,copy,callback) {
 }
 function start(mode, course=null, id=null, group=null) {
   const grouped=mode==='course'||mode==='exam'&&group!==null;
-  const selected=grouped?(mode==='course'?courseGroups(course):examGroups(course)).find(g=>g.number===group):null;
+  const selected=grouped?(mode==='course'?courseGroups(course).find(g=>g.number===group):examSet(course,group)):null;
   if(grouped){
     if(!selected)return;
     if(savedGroupSession(mode,course,group)){resumeGroupSession(mode,course,group);return;}
   }
   const launch=()=>{
     let qs=selected?selected.questions:mode==='single'?[BY_ID[id]]:mode==='weak'?QUESTIONS.filter(weak):mode==='due'?QUESTIONS.filter(q=>due(q)):courseQuestions(course);
-    if(mode!=='course')qs=mode==='exam'?shuffled(qs).slice(0,EXAM_SIZE):qs.slice().sort(priority).slice(0,GROUP_SIZE);
+    if(mode==='exam')qs=shuffled(qs).slice(0,selected?qs.length:EXAM_SIZE);
+    else if(mode!=='course')qs=qs.slice().sort(priority).slice(0,GROUP_SIZE);
     if(!qs.length){show(mode==='weak'?'weak':'due');return;}
     preserveGroupSession();
     const ids=qs.map(q=>q.id);
@@ -355,7 +365,7 @@ function validate(raw) {
   const time=n=>int(n,0,8640000000000000);
   const id=x=>typeof x==='string'&&Object.hasOwn(BY_ID,x);
   const course=x=>COURSES.some(c=>c.id===x);
-  check(object(raw)&&[1,2,3,4,5].includes(raw.version)&&object(raw.records)&&object(raw.first)&&object(raw.exposure)&&object(raw.exams));
+  check(object(raw)&&[1,2,3,4,5,6].includes(raw.version)&&object(raw.records)&&object(raw.first)&&object(raw.exposure)&&object(raw.exams));
   const readOrder=value=>{
     if(raw.version===1)return [...ORIGINAL_ORDER];
     check(Array.isArray(value)&&value.length===4&&new Set(value).size===4&&value.every(i=>int(i,0,3)));
@@ -370,7 +380,7 @@ function validate(raw) {
   for(const [key,v] of Object.entries(raw.exposure)){check(id(key)&&time(v));out.exposure[key]=v;}
   for(const [key,r] of Object.entries(raw.exams)){
     check(course(key)&&object(r));
-    const total=r.group===undefined?EXAM_SIZE:examGroups(key).find(g=>g.number===r.group)?.questions.length;
+    const total=r.group===undefined?EXAM_SIZE:examSet(key,r.group)?.questions.length;
     check(total&&r.total===total&&int(r.score,0,total)&&int(r.best,r.score,total));
     out.exams[key]={score:r.score,total,best:r.best,...(r.group!==undefined?{group:r.group}:{})};
   }
@@ -378,8 +388,8 @@ function validate(raw) {
     check(object(s)&&['course','exam','weak','due','single'].includes(s.mode)&&['study','quiz'].includes(s.phase));
     check(s.course===null||course(s.course));
     if(['course','exam'].includes(s.mode))check(course(s.course));
-    check(Array.isArray(s.ids)&&s.ids.length>0&&s.ids.length<=(s.mode==='exam'?20:10)&&s.ids.every(id)&&new Set(s.ids).size===s.ids.length);
-    if(s.mode==='exam')check(s.phase==='quiz'&&s.ids.length===(s.group===undefined?EXAM_SIZE:examGroups(s.course).find(g=>g.number===s.group)?.questions.length));
+    check(Array.isArray(s.ids)&&s.ids.length>0&&s.ids.length<=(s.mode==='exam'?courseQuestions(s.course).length:GROUP_SIZE)&&s.ids.every(id)&&new Set(s.ids).size===s.ids.length);
+    if(s.mode==='exam')check(s.phase==='quiz'&&s.ids.length===(s.group===undefined?EXAM_SIZE:examSet(s.course,s.group)?.questions.length));
     if(s.course)check(s.ids.every(key=>BY_ID[key].course===s.course));
     check(Array.isArray(s.queue)&&s.queue.length>=s.ids.length&&s.queue.length<=s.ids.length*2&&s.queue.every(x=>object(x)&&s.ids.includes(x.id)&&typeof x.retry==='boolean'));
     check(JSON.stringify(s.queue.filter(x=>!x.retry).map(x=>x.id))===JSON.stringify(s.ids));
@@ -417,7 +427,7 @@ function validate(raw) {
         if(matching)clean.group=matching.number;
       }
     }else if(s.mode==='exam'&&s.group!==undefined){
-      const selected=examGroups(s.course).find(g=>g.number===s.group);
+      const selected=examSet(s.course,s.group);
       check(selected&&selected.questions.length===s.ids.length&&selected.questions.every(q=>s.ids.includes(q.id)));
       clean.group=s.group;
     }else check(s.group===undefined);
@@ -434,7 +444,7 @@ function validate(raw) {
     }
   }
   if(raw.version>=5){
-    check(object(raw.examSessions)&&Object.keys(raw.examSessions).length<=COURSES.reduce((n,c)=>n+examGroups(c.id).length+1,0));
+    check(object(raw.examSessions)&&Object.keys(raw.examSessions).length<=COURSES.reduce((n,c)=>n+examGroups(c.id).length+2,0));
     for(const [key,s] of Object.entries(raw.examSessions)){
       const pending=readSession(s);
       check(pending.mode==='exam'&&key===courseSessionKey(pending.course,pending.group));
@@ -443,7 +453,7 @@ function validate(raw) {
     }
   }
   const readReport=r=>{
-    check(object(r)&&['course','exam','weak','due','single'].includes(r.mode)&&int(r.total,1,EXAM_SIZE)&&int(r.good,0,r.total)&&int(r.stars,0,r.total)&&Array.isArray(r.answers));
+    check(object(r)&&['course','exam','weak','due','single'].includes(r.mode)&&int(r.total,1,r.mode==='exam'?Math.max(EXAM_SIZE,courseQuestions(r.course).length):EXAM_SIZE)&&int(r.good,0,r.total)&&int(r.stars,0,r.total)&&Array.isArray(r.answers));
     check(r.answers.length===(r.mode==='exam'?r.total:0)&&r.answers.every(a=>object(a)&&id(a.id)&&int(a.pick,0,3)));
     const clean={mode:r.mode,total:r.total,good:r.good,stars:r.stars,answers:r.answers.map(a=>({id:a.id,pick:a.pick,order:readOrder(a.order)}))};
     if(r.course!==undefined){
@@ -458,11 +468,12 @@ function validate(raw) {
     }
     if(r.group!==undefined){
       check(['course','exam'].includes(r.mode)&&course(clean.course));
-      const groups=r.mode==='course'?courseGroups(clean.course):examGroups(clean.course);
-      check(int(r.group,1,groups.length));
+      if(r.mode==='course')check(int(r.group,1,courseGroups(clean.course).length));
       clean.group=r.group;
       if(r.mode==='exam'){
-        const qs=groups[r.group-1].questions;
+        const selected=examSet(clean.course,r.group);
+        check(selected);
+        const qs=selected.questions;
         check(r.total===qs.length&&qs.every(q=>r.answers.some(a=>a.id===q.id)));
       }
     }
@@ -470,7 +481,7 @@ function validate(raw) {
   };
   if(raw.report)out.report=readReport(raw.report);
   if(raw.version>=5){
-    check(object(raw.examResults)&&Object.keys(raw.examResults).length<=COURSES.reduce((n,c)=>n+examGroups(c.id).length,0));
+    check(object(raw.examResults)&&Object.keys(raw.examResults).length<=COURSES.reduce((n,c)=>n+examGroups(c.id).length+1,0));
     for(const [key,r] of Object.entries(raw.examResults)){
       check(object(r));
       const report=readReport(r.report);
@@ -519,16 +530,20 @@ function handle(action, data) {
     if(COURSES.some(c=>c.id===data.course)){examCourse=data.course;show('exam-groups');}
     return;
   }
+  if(action==='full-exam'){
+    if(COURSES.some(c=>c.id===data.course))start('exam',data.course,null,FULL_EXAM);
+    return;
+  }
   if(action==='start-exam-group'){start('exam',data.course,null,Number(data.group));return;}
   if(action==='resume-exam'){resumeGroupSession('exam',data.course,null);return;}
   if(action==='exam-group-report'){
-    const result=state.examResults[courseSessionKey(data.course,Number(data.group))];
+    const result=state.examResults[courseSessionKey(data.course,data.group===FULL_EXAM?FULL_EXAM:Number(data.group))];
     if(result){state.report=result.report;save();show('report');}
     return;
   }
   if(action==='next-exam-group'){
     const r=state.report;
-    if(r?.mode==='exam'&&r.group)start('exam',r.course,null,r.group+1);
+    if(r?.mode==='exam'&&Number.isInteger(r.group))start('exam',r.course,null,r.group+1);
     return;
   }
   if(action==='list-start'){start(data.mode);return;}
