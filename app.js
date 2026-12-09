@@ -323,6 +323,7 @@ function submit() {
     s.initial[q.id]=good;
     if(!good)s.queue.splice(s.index+3,0,{id:q.id,retry:true,order:shuffled(ORIGINAL_ORDER)});
   }
+  if(good){next();return;}
   save();render();
 }
 function next() {
@@ -571,7 +572,13 @@ function handle(action, data) {
   if(action==='pick'){
     const i=Number(data.index);
     if(!Number.isInteger(i)||i<0||i>3)return;
-    if(s.mode==='exam')s.picks[s.queue[s.index].id]=i;
+    if(s.mode==='exam'){
+      const q=BY_ID[s.queue[s.index].id];
+      s.picks[q.id]=i;
+      if(i===q.answer&&s.index<s.ids.length-1){
+        s.index++;save();show('session');return;
+      }
+    }
     else if(!s.response.revealed)s.response.pick=i;
     save();render();
     app.querySelector('[data-action="pick"][data-index="'+i+'"]')?.focus();
