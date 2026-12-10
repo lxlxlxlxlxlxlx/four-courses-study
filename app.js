@@ -30,7 +30,7 @@ let detailOpen = false;
 let confirmation = null;
 
 function emptyState() {
-  return {version:6, records:{}, first:{}, exposure:{}, exams:{}, session:null, courseSessions:{}, examSessions:{}, examResults:{}, report:null};
+  return {version:7, records:{}, first:{}, exposure:{}, exams:{}, session:null, courseSessions:{}, examSessions:{}, examResults:{}, report:null};
 }
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -90,7 +90,8 @@ function groupsScreen() {
     const answered=qs.filter(q=>record(q.id).status).length,good=qs.filter(q=>record(q.id).status==='good').length;
     const status=pending?'进行中':good===qs.length?'已掌握':answered===qs.length?'已练完':answered?'已开始':'未开始';
     const position=pending?(pending.phase==='study'?'题卡 · 第 '+(pending.index+1)+' / '+pending.studyIds.length:'练习 · 第 '+(pending.index+1)+' / '+pending.queue.length):'';
-    return '<section class="course-card group-card'+(pending?' in-progress':'')+'" data-group="'+g.number+'"><div class="group-title"><h2>第 '+g.number+' 组</h2><span class="group-status">'+status+'</span></div><p class="source">原题 '+esc(qs[0].number)+'–'+esc(qs[qs.length-1].number)+' · '+qs.length+' 题</p><div class="course-meta"><span>已答 '+answered+' / '+qs.length+'</span><span>掌握 '+good+' · 待巩固 '+qs.filter(weak).length+'</span></div><div class="track"><i style="width:'+100*good/qs.length+'%"></i></div>'+(position?'<p class="group-position">'+position+'</p>':'')+'<div class="actions">'+button(pending?'继续本组':answered===qs.length?'复习本组':'开始本组','start-group','','data-course="'+groupCourse+'" data-group="'+g.number+'"')+'</div></section>';
+    const relearn=answered||pending?button('重新学习','relearn-group','secondary','data-course="'+groupCourse+'" data-group="'+g.number+'"'):'';
+    return '<section class="course-card group-card'+(pending?' in-progress':'')+'" data-group="'+g.number+'"><div class="group-title"><h2>第 '+g.number+' 组</h2><span class="group-status">'+status+'</span></div><p class="source">原题 '+esc(qs[0].number)+'–'+esc(qs[qs.length-1].number)+' · '+qs.length+' 题</p><div class="course-meta"><span>已答 '+answered+' / '+qs.length+'</span><span>掌握 '+good+' · 待巩固 '+qs.filter(weak).length+'</span></div><div class="track"><i style="width:'+100*good/qs.length+'%"></i></div>'+(position?'<p class="group-position">'+position+'</p>':'')+'<div class="actions">'+button(pending?'继续本组':answered===qs.length?'直接练习':'开始本组','start-group','','data-course="'+groupCourse+'" data-group="'+g.number+'"')+relearn+'</div></section>';
   }).join('')+'</div>';
 }
 
@@ -228,13 +229,14 @@ function reportScreen() {
   const isExam=r.mode==='exam', passed=r.good/r.total>=PASS_RATE;
   const hasNextGroup=Number.isInteger(r.group)&&courseGroups(r.course).some(g=>g.number===r.group+1);
   const nextRound=r.mode==='course'&&r.course?(hasNextGroup?button('学习下一组','next-round'):button('选择分组','begin','','data-course="'+r.course+'"')):'';
+  const relearn=r.mode==='course'&&r.group?button('重新学习本组','relearn-group','secondary','data-course="'+r.course+'" data-group="'+r.group+'"'):'';
   const mistakes=isExam?r.answers.flatMap((a,index)=>a.pick!==BY_ID[a.id].answer?[index+1]:[]):[];
   const reviewButton=mistakes.length?button('查看本次错题','exam-review'):'';
   const nextExam=isExam&&r.group===FULL_EXAM?button(savedGroupSession('exam',r.course,FULL_EXAM)?'继续全科自测':'再测全科','full-exam',reviewButton?'secondary':'','data-course="'+r.course+'"'):isExam&&Number.isInteger(r.group)&&examGroups(r.course).some(g=>g.number===r.group+1)?button('测验下一组','next-exam-group',reviewButton?'secondary':''):'';
   const returnButton=isExam&&r.course?button('返回自测分组','exam',reviewButton||nextExam?'secondary':'','data-course="'+r.course+'"'):button('返回课程','home',nextRound||reviewButton?'secondary':'');
   const overview=isExam?'<p class="exam-overview">'+(mistakes.length?'本次答错 '+mistakes.length+' 题':'全部答对，本次没有错题。')+'</p>'+
     (mistakes.length?'<div class="mistake-links" aria-label="本次错题题号">'+mistakes.map(n=>button('第 '+n+' 题','exam-review','secondary','data-index="'+n+'"')).join('')+'</div>':''):'';
-  return '<div class="viewer">'+rail()+'<section class="sheet result'+(isExam?' exam-result':'')+'"><img src="assets/celebrate.webp" alt="小羊肖恩为你庆祝"><div class="eyebrow">'+(isExam?(r.group===FULL_EXAM?'全科自测完成':r.group?'第 '+r.group+' 组自测完成':'自测完成'):r.group?'第 '+r.group+' 组完成':'本轮完成')+'</div><h1>'+(isExam?(passed?'这轮通关了':'再练一轮，会更熟练'):'又记住了一些知识')+'</h1><div class="score">'+r.good+' <small>/ '+r.total+'</small></div><p class="muted">'+(isExam?'道题答对':'道题首次作答正确')+'</p>'+overview+'<p class="star">★ 本轮新点亮 '+r.stars+' 颗攻克星</p><div class="actions">'+nextRound+reviewButton+nextExam+returnButton+button('复习错题','weak','secondary')+'</div></section>'+(isExam?examBreakdown(r.answers):'')+'</div>';
+  return '<div class="viewer">'+rail()+'<section class="sheet result'+(isExam?' exam-result':'')+'"><img src="assets/celebrate.webp" alt="小羊肖恩为你庆祝"><div class="eyebrow">'+(isExam?(r.group===FULL_EXAM?'全科自测完成':r.group?'第 '+r.group+' 组自测完成':'自测完成'):r.group?'第 '+r.group+' 组完成':'本轮完成')+'</div><h1>'+(isExam?(passed?'这轮通关了':'再练一轮，会更熟练'):'又记住了一些知识')+'</h1><div class="score">'+r.good+' <small>/ '+r.total+'</small></div><p class="muted">'+(isExam?'道题答对':'道题首次作答正确')+'</p>'+overview+'<p class="star">★ 本轮新点亮 '+r.stars+' 颗攻克星</p><div class="actions">'+nextRound+relearn+reviewButton+nextExam+returnButton+button('复习错题','weak','secondary')+'</div></section>'+(isExam?examBreakdown(r.answers):'')+'</div>';
 }
 function render() {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.action===view));
@@ -256,12 +258,13 @@ function confirmAction(title,copy,callback) {
   document.querySelector('#dialog-copy').textContent=copy;
   dialog.showModal();
 }
-function start(mode, course=null, id=null, group=null) {
+function start(mode, course=null, id=null, group=null, relearn=false) {
+  relearn=mode==='course'&&relearn;
   const grouped=mode==='course'||mode==='exam'&&group!==null;
   const selected=grouped?(mode==='course'?courseGroups(course).find(g=>g.number===group):examSet(course,group)):null;
   if(grouped){
     if(!selected)return;
-    if(savedGroupSession(mode,course,group)){resumeGroupSession(mode,course,group);return;}
+    if(!relearn&&savedGroupSession(mode,course,group)){resumeGroupSession(mode,course,group);return;}
   }
   const launch=()=>{
     let qs=selected?selected.questions:mode==='single'?[BY_ID[id]]:mode==='weak'?QUESTIONS.filter(weak):mode==='due'?QUESTIONS.filter(q=>due(q)):courseQuestions(course);
@@ -270,9 +273,10 @@ function start(mode, course=null, id=null, group=null) {
     if(!qs.length){show(mode==='weak'?'weak':'due');return;}
     preserveGroupSession();
     const ids=qs.map(q=>q.id);
-    const studyIds=mode==='course'?ids.filter(id=>!record(id).status):[];
+    const studyIds=mode==='course'?ids.filter(id=>relearn||!record(id).status):[];
     const learn=studyIds.length>0;
     state.session={mode,course,phase:learn?'study':'quiz',ids,studyIds,queue:ids.map(id=>({id,retry:false})),index:0,picks:{},initial:{},stars:0,response:{pick:null,revealed:false,star:false}};
+    if(relearn)state.session.relearn=true;
     if(grouped){
       state.session.group=group;
       delete groupSessionStore(mode)[courseSessionKey(course,group)];
@@ -285,7 +289,9 @@ function start(mode, course=null, id=null, group=null) {
     if(learn)state.exposure[studyIds[0]]=Date.now();
     save();show('session');
   };
-  if(state.session&&!['course','exam'].includes(state.session.mode))confirmAction('开始新的练习？','当前这一轮的作答进度会被替换，已记录的掌握情况和攻克星会保留。',launch);
+  const replacesReview=state.session&&!['course','exam'].includes(state.session.mode);
+  if(relearn&&savedGroupSession(mode,course,group))confirmAction('重新学习第 '+group+' 组？','本组未完成的题卡和作答将从头开始。'+(replacesReview?'当前未完成的复习轮次也会被替换。':'')+'已记录的掌握情况、成绩和攻克星会保留。',launch);
+  else if(replacesReview)confirmAction('开始新的练习？','当前这一轮的作答进度会被替换，已记录的掌握情况和攻克星会保留。',launch);
   else launch();
 }
 function nextRecallAfter(last) {
@@ -336,6 +342,7 @@ function next() {
     if(s.mode==='course'){
       state.report.course=s.course;
       if(s.group)state.report.group=s.group;
+      if(s.relearn)state.report.relearn=true;
     }
     state.session=null;save();show('report');
   }
@@ -365,7 +372,7 @@ function validate(raw) {
   const time=n=>int(n,0,8640000000000000);
   const id=x=>typeof x==='string'&&Object.hasOwn(BY_ID,x);
   const course=x=>COURSES.some(c=>c.id===x);
-  check(object(raw)&&[1,2,3,4,5,6].includes(raw.version)&&object(raw.records)&&object(raw.first)&&object(raw.exposure)&&object(raw.exams));
+  check(object(raw)&&[1,2,3,4,5,6,7].includes(raw.version)&&object(raw.records)&&object(raw.first)&&object(raw.exposure)&&object(raw.exams));
   const readOrder=value=>{
     if(raw.version===1)return [...ORIGINAL_ORDER];
     check(Array.isArray(value)&&value.length===4&&new Set(value).size===4&&value.every(i=>int(i,0,3)));
@@ -431,6 +438,10 @@ function validate(raw) {
       check(selected&&selected.questions.length===s.ids.length&&selected.questions.every(q=>s.ids.includes(q.id)));
       clean.group=s.group;
     }else check(s.group===undefined);
+    if(s.relearn!==undefined){
+      check(s.mode==='course'&&s.relearn===true&&clean.group&&JSON.stringify(studyIds)===JSON.stringify(s.ids));
+      clean.relearn=true;
+    }
     return clean;
   };
   if(raw.session)out.session=readSession(raw.session);
@@ -477,6 +488,10 @@ function validate(raw) {
         check(r.total===qs.length&&qs.every(q=>r.answers.some(a=>a.id===q.id)));
       }
     }
+    if(r.relearn!==undefined){
+      check(r.mode==='course'&&r.relearn===true&&clean.group);
+      clean.relearn=true;
+    }
     return clean;
   };
   if(raw.report)out.report=readReport(raw.report);
@@ -516,12 +531,17 @@ function handle(action, data) {
     return;
   }
   if(action==='start-group'){start('course',data.course,null,Number(data.group));return;}
+  if(action==='relearn-group'){start('course',data.course,null,Number(data.group),true);return;}
   if(action==='resume-course'){resumeGroupSession('course',data.course,null);return;}
   if(action==='next-round'){
     const r=state.report;
     if(r?.mode==='course'&&r.course){
       const nextGroup=courseGroups(r.course).find(g=>g.number===r.group+1);
-      if(nextGroup)start('course',r.course,null,nextGroup.number);
+      if(nextGroup){
+        const pending=savedGroupSession('course',r.course,nextGroup.number);
+        if(r.relearn&&pending?.relearn)resumeGroupSession('course',r.course,nextGroup.number);
+        else start('course',r.course,null,nextGroup.number,!!r.relearn);
+      }
       else{groupCourse=r.course;show('groups');}
     }
     return;
